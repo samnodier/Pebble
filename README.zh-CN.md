@@ -26,6 +26,10 @@
 </p>
 
 <p align="center">
+  <a href="https://trendshift.io/repositories/109712" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/109712/daily" alt="QingJ01%2FPebble | Trendshift" width="250" height="55"/></a>
+</p>
+
+<p align="center">
   <img src="site/screenshots/zh/inbox.png" alt="Pebble 的聚合收件箱：三个账户、账户筛选标签，右侧打开一封邮件">
 </p>
 
@@ -291,6 +295,4 @@ Pebble 使用 [GNU Affero General Public License v3.0](LICENSE) 许可证。
 
 <p align="center">
   由 <a href="https://github.com/QingJ01">QingJ</a> 开发。
-  <br>
-  友情链接：<a href="https://linux.do">LINUX DO</a>
 </p>
