@@ -15,6 +15,7 @@ import { runMailAction, trashConfirmCopy, type MailActionTarget } from "@/hooks/
 import { hasModalOverlay, hasOverlay } from "@/lib/overlayStack";
 import { allAccountsFolderId, type FolderRole } from "@/lib/folderAggregation";
 import { BATCH_MOVE_EVENT, VIM_BINDINGS, VIM_PAGE_STEP, VIM_PREFIXES, VIM_SEQUENCE_TIMEOUT_MS } from "@/lib/vimKeys";
+import { focusAdjacentPane, moveInSidebar } from "@/lib/paneFocus";
 import i18n from "@/lib/i18n";
 
 export { eventToKeyString };
@@ -397,6 +398,12 @@ function runAction(actionId: string) {
     case "page-up":
       selectIndex((_, current) => (current < 0 ? 0 : current - VIM_PAGE_STEP));
       break;
+    case "focus-pane-left":
+      focusAdjacentPane(-1);
+      break;
+    case "focus-pane-right":
+      focusAdjacentPane(1);
+      break;
     case "close-message":
       closeSelectedMessage();
       break;
@@ -507,6 +514,14 @@ export function useKeyboard() {
 
       // Skip shortcuts while typing, and plain keys meant for a focused control
       const hasPrimaryModifier = e.ctrlKey || e.metaKey || e.altKey;
+      // Vim mode, focus in the folder sidebar: j / k (↓ / ↑) walk the folders.
+      if (!isInput && !hasPrimaryModifier && !e.shiftKey && useShortcutStore.getState().vimMode) {
+        const dir = e.key === "j" || e.key === "ArrowDown" ? 1 : e.key === "k" || e.key === "ArrowUp" ? -1 : 0;
+        if (dir && moveInSidebar(e.target, dir)) {
+          e.preventDefault();
+          return;
+        }
+      }
       if (isInput || (!hasPrimaryModifier && !allowsPlainShortcut(e.target, e.key))) return;
 
       if (useShortcutStore.getState().vimMode) {

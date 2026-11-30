@@ -571,6 +571,8 @@
       "goDrafts": "Go to Drafts",
       "goArchive": "Go to Archive",
       "goTrash": "Go to Trash",
+      "panes": "Focus the pane to the left / right (folders, list, message)",
+      "sidebarMove": "In the folder list: next / previous folder (Enter opens it)",
       "page": "Move down / up 10 messages",
       "select": "Select message (d d, Delete and e then act on the selection)",
       "undo": "Undo the last delete or archive",

@@ -495,3 +495,72 @@ describe("delete and vim keys", () => {
     expect(mocks.runMailAction).not.toHaveBeenCalled();
   });
 });
+
+describe("vim pane focus (Ctrl+h / Ctrl+l) and sidebar j / k", () => {
+  beforeEach(() => {
+    useShortcutStore.setState({ bindings: { ...DEFAULT_BINDINGS }, recording: null, vimMode: true });
+    useMailStore.setState({ selectedMessageId: "m5", threadView: false, batchMode: false, selectedMessageIds: new Set() });
+    useUIStore.setState({ activeView: "inbox" });
+    document.body.innerHTML = `
+      <aside class="app-sidebar">
+        <button class="sidebar-btn">Inbox</button>
+        <button class="sidebar-btn" aria-current="page">Clients</button>
+        <button class="sidebar-btn" disabled>Locked</button>
+        <button class="sidebar-btn">Jobs</button>
+      </aside>
+      <div id="inbox-list-pane"><div data-row-id="m1" tabindex="-1"></div><div data-row-id="m5" tabindex="0"></div></div>
+      <div class="reader-body" tabindex="0"></div>`;
+  });
+  afterEach(() => { document.body.innerHTML = ""; });
+
+  const el = (selector: string) => document.querySelector<HTMLElement>(selector)!;
+  const ctrl = (key: string) => press(document.activeElement ?? document.body, key, { ctrlKey: true });
+
+  it("moves focus folders ← list → message and stops at the edges", () => {
+    renderHook(() => useKeyboard());
+    el("[data-row-id='m5']").focus();
+    ctrl("l");
+    expect(document.activeElement).toBe(el(".reader-body"));
+    ctrl("l");
+    expect(document.activeElement).toBe(el(".reader-body"));
+    ctrl("h");
+    expect(document.activeElement).toBe(el("[data-row-id='m5']"));
+    ctrl("h");
+    expect(document.activeElement?.textContent).toBe("Clients");
+    ctrl("h");
+    expect(document.activeElement?.textContent).toBe("Clients");
+  });
+
+  it("skips a pane that isn't open and starts from the list when nothing is focused", () => {
+    renderHook(() => useKeyboard());
+    el(".reader-body").remove();
+    ctrl("l");
+    expect(document.activeElement).toBe(document.body);
+    ctrl("h");
+    expect(document.activeElement?.textContent).toBe("Clients");
+  });
+
+  it("j / k walk enabled folders without changing the selected message", () => {
+    renderHook(() => useKeyboard());
+    el(".sidebar-btn[aria-current='page']").focus();
+    press(document.activeElement!, "j");
+    expect(document.activeElement?.textContent).toBe("Jobs");
+    press(document.activeElement!, "j");
+    expect(document.activeElement?.textContent).toBe("Jobs");
+    press(document.activeElement!, "k");
+    press(document.activeElement!, "k");
+    expect(document.activeElement?.textContent).toBe("Inbox");
+    expect(useMailStore.getState().selectedMessageId).toBe("m5");
+  });
+
+  it("does nothing when vim mode is off", () => {
+    useShortcutStore.setState({ vimMode: false });
+    renderHook(() => useKeyboard());
+    el("[data-row-id='m5']").focus();
+    ctrl("l");
+    expect(document.activeElement).toBe(el("[data-row-id='m5']"));
+    el(".sidebar-btn[aria-current='page']").focus();
+    press(document.activeElement!, "j");
+    expect(document.activeElement?.textContent).toBe("Clients");
+  });
+});

@@ -67,7 +67,7 @@ export default function ThreadView() {
       </div>
 
       {/* Messages */}
-      <div ref={scrollRef} className="scroll-region thread-message-scroll thread-reader__messages">
+      <div ref={scrollRef} tabIndex={-1} className="scroll-region thread-message-scroll thread-reader__messages">
         {threadMessages.map((msg, i) => (
           <ThreadMessageBubble
             key={msg.id}
