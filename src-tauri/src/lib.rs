@@ -926,6 +926,7 @@ pub fn run() {
             commands::threads::list_thread_messages,
             commands::threads::list_threads,
             commands::oauth::complete_oauth_flow,
+            commands::oauth::reconnect_oauth_account,
             commands::oauth::preview_oauth_identity,
             commands::oauth::apply_oauth_identity,
             commands::oauth::get_oauth_account_proxy,

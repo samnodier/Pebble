@@ -367,7 +367,9 @@
     "htmlMailDarkForce": "Always dark",
     "htmlMailDarkForceDesc": "Invert every HTML mail; brand colors may shift",
     "assistant": "AI assistant",
-    "connections": "Connections"
+    "connections": "Connections",
+    "reconnectAccount": "Reconnect (sign in again)",
+    "reconnectSuccess": "Account reconnected"
   },
   "cloudSync": {
     "title": "Settings backup",

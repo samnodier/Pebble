@@ -3,6 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import AccountsTab from "../../../src/features/settings/AccountsTab";
 import {
   getOAuthAccountProxySetting,
+  reconnectOAuthAccount,
+  startSync,
+  stopSync,
   updateAccount,
   updateOAuthAccountProxySetting,
 } from "../../../src/lib/api";
@@ -51,6 +54,9 @@ vi.mock("../../../src/lib/api", () => ({
   deleteAccount: vi.fn(),
   getOAuthAccountProxy: vi.fn(() => Promise.resolve(null)),
   getOAuthAccountProxySetting: vi.fn(),
+  reconnectOAuthAccount: vi.fn(),
+  startSync: vi.fn(() => Promise.resolve("")),
+  stopSync: vi.fn(() => Promise.resolve()),
   testAccountConnection: vi.fn(),
   updateAccount: vi.fn(),
   updateOAuthAccountProxy: vi.fn(() => Promise.resolve(undefined)),
@@ -73,8 +79,8 @@ vi.mock("../../../src/stores/mail.store", () => ({
 
 vi.mock("../../../src/stores/ui.store", () => ({
   realtimePreferenceToPollInterval: () => 3,
-  useUIStore: (selector: (state: { realtimeStatusByAccount: Record<string, unknown> }) => unknown) =>
-    selector({ realtimeStatusByAccount: {} }),
+  useUIStore: (selector: (state: { realtimeStatusByAccount: Record<string, unknown>; realtimeMode: string }) => unknown) =>
+    selector({ realtimeStatusByAccount: {}, realtimeMode: "realtime" }),
 }));
 
 vi.mock("../../../src/stores/toast.store", () => ({
@@ -266,5 +272,24 @@ describe("AccountsTab OAuth proxy", () => {
     fireEvent.click(dialog);
 
     expect(screen.queryByRole("dialog", { name: "Edit Account" })).not.toBeNull();
+  });
+
+  it("reconnects the account in place and restarts its sync", async () => {
+    vi.mocked(reconnectOAuthAccount).mockResolvedValue({} as never);
+    render(<AccountsTab />);
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect (sign in again)" }));
+    await waitFor(() => expect(startSync).toHaveBeenCalledWith("account-1", 3));
+    expect(reconnectOAuthAccount).toHaveBeenCalledWith("account-1");
+    expect(stopSync).toHaveBeenCalledWith("account-1");
+  });
+
+  it("shows why a reconnect failed and leaves sync alone", async () => {
+    vi.mocked(reconnectOAuthAccount).mockRejectedValue(
+      new Error("The authorization belongs to a different mailbox identity. Reconnect the original account."),
+    );
+    render(<AccountsTab />);
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect (sign in again)" }));
+    await screen.findByText(/different mailbox identity/);
+    expect(startSync).not.toHaveBeenCalled();
   });
 });

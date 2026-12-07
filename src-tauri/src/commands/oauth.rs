@@ -847,7 +847,6 @@ pub async fn complete_oauth_flow(
             "POP3 does not support a bounded sync range".into(),
         ));
     }
-    let mut config = config_for_provider(&provider)?;
     let account_proxy = oauth_proxy_from_parts(proxy_host, proxy_port)?;
     let effective_proxy = resolve_effective_proxy(
         account_proxy.clone(),
@@ -856,55 +855,7 @@ pub async fn complete_oauth_flow(
     let network = OAuthNetworkConfig {
         proxy: effective_proxy,
     };
-
-    // Bind the redirect listener first so the OS assigns an available port.
-    // The actual port is then used in the redirect URI sent to the provider.
-    let bound = pebble_oauth::redirect::bind_redirect_listener(config.redirect_port)
-        .await
-        .map_err(|e| PebbleError::OAuth(format!("Failed to bind redirect listener: {e}")))?;
-    config.redirect_port = bound.port;
-
-    let manager = OAuthManager::new_with_network(config, network.clone());
-
-    // Start auth flow (generates PKCE challenge)
-    let (auth_url, pkce_state) = manager
-        .start_auth()
-        .await
-        .map_err(|e| PebbleError::OAuth(format!("Failed to start OAuth flow: {e}")))?;
-
-    // Open the authorization URL in the system browser
-    opener::open(&auth_url)
-        .map_err(|e| PebbleError::OAuth(format!("Failed to open browser: {e}")))?;
-
-    // Wait for the redirect callback with a 5-minute timeout
-    let redirect = bound
-        .wait(pkce_state.csrf_token.secret())
-        .await
-        .map_err(|e| PebbleError::OAuth(format!("OAuth redirect failed: {e}")))?;
-
-    if !constant_time_eq(&redirect.state, pkce_state.csrf_token.secret()) {
-        return Err(PebbleError::OAuth("OAuth state mismatch".to_string()));
-    }
-
-    // Exchange code for tokens
-    let token_pair = manager
-        .complete_auth(&redirect.code, pkce_state)
-        .await
-        .map_err(|e| PebbleError::OAuth(token_exchange_error_message(&provider, &e)))?;
-
-    let identity = fetch_mailbox_identity(
-        &provider.to_lowercase(),
-        &ResolvedOAuthAuth {
-            tokens: OAuthTokens {
-                access_token: token_pair.access_token.clone(),
-                refresh_token: token_pair.refresh_token.clone(),
-                expires_at: token_pair.expires_at,
-                scopes: token_pair.scopes.clone(),
-            },
-            proxy: network.proxy.clone(),
-        },
-    )
-    .await?;
+    let (tokens, identity) = authorize_in_browser(&provider, network).await?;
     // Preserve the user's requested Gmail name independently from the verified provider identity.
     let (final_email, mut final_name) = resolve_oauth_identity(
         &provider,
@@ -948,12 +899,6 @@ pub async fn complete_oauth_flow(
             .store
             .apply_verified_oauth_identity(&account.id, &account.email, &identity, false)?;
         // Encrypt tokens and store as auth_data
-        let tokens = OAuthTokens {
-            access_token: token_pair.access_token,
-            refresh_token: token_pair.refresh_token,
-            expires_at: token_pair.expires_at,
-            scopes: token_pair.scopes,
-        };
         let stored = StoredOAuthAuthData::from_tokens(tokens, account_proxy);
         persist_stored_oauth_auth_data_raw(&state.crypto, &state.store, &account.id, &stored)?;
 
@@ -972,6 +917,105 @@ pub async fn complete_oauth_flow(
     }
 
     Ok(account)
+}
+
+/// Browser sign-in shared by adding and reconnecting an account: binds the
+/// redirect listener, opens the consent page, exchanges the code and reads
+/// the mailbox identity the new tokens belong to.
+async fn authorize_in_browser(
+    provider: &str,
+    network: OAuthNetworkConfig,
+) -> Result<(OAuthTokens, pebble_core::OAuthMailboxIdentity), PebbleError> {
+    let mut config = config_for_provider(provider)?;
+
+    // Bind the redirect listener first so the OS assigns an available port.
+    // The actual port is then used in the redirect URI sent to the provider.
+    let bound = pebble_oauth::redirect::bind_redirect_listener(config.redirect_port)
+        .await
+        .map_err(|e| PebbleError::OAuth(format!("Failed to bind redirect listener: {e}")))?;
+    config.redirect_port = bound.port;
+
+    let manager = OAuthManager::new_with_network(config, network.clone());
+
+    // Start auth flow (generates PKCE challenge)
+    let (auth_url, pkce_state) = manager
+        .start_auth()
+        .await
+        .map_err(|e| PebbleError::OAuth(format!("Failed to start OAuth flow: {e}")))?;
+
+    // Open the authorization URL in the system browser
+    opener::open(&auth_url)
+        .map_err(|e| PebbleError::OAuth(format!("Failed to open browser: {e}")))?;
+
+    // Wait for the redirect callback with a 5-minute timeout
+    let redirect = bound
+        .wait(pkce_state.csrf_token.secret())
+        .await
+        .map_err(|e| PebbleError::OAuth(format!("OAuth redirect failed: {e}")))?;
+
+    if !constant_time_eq(&redirect.state, pkce_state.csrf_token.secret()) {
+        return Err(PebbleError::OAuth("OAuth state mismatch".to_string()));
+    }
+
+    // Exchange code for tokens
+    let token_pair = manager
+        .complete_auth(&redirect.code, pkce_state)
+        .await
+        .map_err(|e| PebbleError::OAuth(token_exchange_error_message(provider, &e)))?;
+
+    let auth = ResolvedOAuthAuth {
+        tokens: OAuthTokens {
+            access_token: token_pair.access_token,
+            refresh_token: token_pair.refresh_token,
+            expires_at: token_pair.expires_at,
+            scopes: token_pair.scopes,
+        },
+        proxy: network.proxy,
+    };
+    let identity = fetch_mailbox_identity(&provider.to_lowercase(), &auth).await?;
+    Ok((auth.tokens, identity))
+}
+
+/// Sign in again for an existing Gmail/Outlook account whose tokens expired or
+/// were revoked. Only the tokens change: the account, its mail and its proxy
+/// setting stay.
+#[tauri::command]
+pub async fn reconnect_oauth_account(
+    state: State<'_, AppState>,
+    account_id: String,
+) -> std::result::Result<Account, PebbleError> {
+    let account = state
+        .store
+        .get_account(&account_id)?
+        .ok_or_else(|| PebbleError::Validation("Account not found".into()))?;
+    let provider = provider_slug(&account.provider);
+    if !matches!(provider, "gmail" | "outlook") {
+        return Err(PebbleError::Validation(
+            "Only Gmail and Outlook accounts sign in through the browser".into(),
+        ));
+    }
+    // A restored backup can leave an account without auth data: use the global proxy then.
+    let proxy = match read_stored_oauth_auth_data_raw(&state.crypto, &state.store, &account_id)? {
+        Some(stored) => effective_oauth_proxy(&state.crypto, &state.store, &stored)?,
+        None => get_global_proxy_raw(&state.crypto, &state.store)?,
+    };
+    let (tokens, identity) = authorize_in_browser(provider, OAuthNetworkConfig { proxy }).await?;
+
+    let lock = oauth_account_lock(&state.oauth_account_locks, &account_id).await;
+    let _guard = lock.lock().await;
+    // Rejects a different mailbox, so the tokens never land on the wrong account.
+    state
+        .store
+        .apply_verified_oauth_identity(&account_id, &account.email, &identity, false)?;
+    persist_oauth_tokens(&state, &account_id, &tokens)?;
+    state.store.update_sync_state(&account_id, |s| {
+        s.provider = Some(provider.to_string());
+        s.extra.remove("needs_reauth");
+    })?;
+    state
+        .store
+        .get_account(&account_id)?
+        .ok_or_else(|| PebbleError::Validation("Account not found".into()))
 }
 
 #[tauri::command]

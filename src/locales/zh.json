@@ -365,7 +365,9 @@
     "htmlMailDarkForce": "全部转暗色",
     "htmlMailDarkForceDesc": "所有 HTML 邮件反色显示，品牌色可能失真",
     "assistant": "AI 助手",
-    "connections": "连接"
+    "connections": "连接",
+    "reconnectAccount": "重新连接（重新登录）",
+    "reconnectSuccess": "账户已重新连接"
   },
   "cloudSync": {
     "title": "设置备份",

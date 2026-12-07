@@ -142,6 +142,11 @@ export async function completeOAuthFlow(
   return invoke<Account>("complete_oauth_flow", { provider, email, displayName, proxyHost, proxyPort, accountLabel, syncRangeDays });
 }
 
+/** Sign in again in the browser for an existing Gmail/Outlook account; keeps its mail. */
+export async function reconnectOAuthAccount(accountId: string): Promise<Account> {
+  return invoke<Account>("reconnect_oauth_account", { accountId });
+}
+
 export async function getAccountSyncRange(accountId: string): Promise<number | null> {
   return invoke<number | null>("get_account_sync_range", { accountId });
 }
