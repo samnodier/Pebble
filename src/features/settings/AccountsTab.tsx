@@ -2,7 +2,7 @@ import { accountLabel } from "@/lib/accountIdentity";
 import { parseProxyPort, PROXY_PORT_ERROR_KEY } from "@/lib/proxy-port";
 import OAuthIdentityPanel from "./OAuthIdentityPanel";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Plus, Trash2, Mail, Pencil, Plug, RefreshCw, X } from "lucide-react";
+import { Plus, Trash2, Mail, Pencil, Plug, RefreshCw, LogIn, X } from "lucide-react";
 import Dialog from "@/components/ui/Dialog";
 import Button from "@/components/ui/Button";
 import IconButton from "@/components/ui/IconButton";
@@ -15,6 +15,9 @@ import {
   getAccountSyncRange,
   getImapSyncFolders,
   getOAuthAccountProxySetting,
+  reconnectOAuthAccount,
+  startSync,
+  stopSync,
   testAccountConnection,
   triggerSync,
   updateAccount,
@@ -51,6 +54,30 @@ export default function AccountsTab() {
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; email: string } | null>(null);
   const [testingId, setTestingId] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<{ id: string; ok: boolean; message: string } | null>(null);
+  const [reconnectingId, setReconnectingId] = useState<string | null>(null);
+  const realtimeMode = useUIStore((state) => state.realtimeMode);
+
+  async function doReconnect(accountId: string) {
+    setReconnectingId(accountId);
+    setTestResult(null);
+    try {
+      await reconnectOAuthAccount(accountId);
+      await queryClient.invalidateQueries({ queryKey: accountsQueryKey });
+      // Restart sync so it doesn't sit out an auth backoff with the old tokens.
+      await stopSync(accountId).catch(() => {});
+      startSync(accountId, realtimePreferenceToPollInterval(realtimeMode)).catch((err) =>
+        console.warn("Sync restart after reconnect failed:", err),
+      );
+      useToastStore.getState().addToast({
+        message: t("settings.reconnectSuccess", "Account reconnected"),
+        type: "success",
+      });
+    } catch (err) {
+      setTestResult({ id: accountId, ok: false, message: extractErrorMessage(err) });
+    } finally {
+      setReconnectingId(null);
+    }
+  }
 
   async function doTestConnection(accountId: string) {
     setTestingId(accountId);
@@ -141,6 +168,14 @@ export default function AccountsTab() {
                         loading={testingId === account.id}
                         onClick={() => doTestConnection(account.id)}
                       />
+                      {(account.provider === "gmail" || account.provider === "outlook") && (
+                        <IconButton
+                          label={t("settings.reconnectAccount", "Reconnect (sign in again)")}
+                          icon={<LogIn size={14} />}
+                          loading={reconnectingId === account.id}
+                          onClick={() => doReconnect(account.id)}
+                        />
+                      )}
                       <IconButton
                         label={t("settings.editAccount", "Edit account")}
                         icon={<Pencil size={14} />}
