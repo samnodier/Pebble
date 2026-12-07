@@ -168,7 +168,10 @@ export default function AccountsTab() {
                         loading={testingId === account.id}
                         onClick={() => doTestConnection(account.id)}
                       />
-                      {(account.provider === "gmail" || account.provider === "outlook") && (
+                      {(account.provider === "gmail" || account.provider === "outlook")
+                        && (realtimeStatus?.mode === "auth_required"
+                          || (testResult?.id === account.id && !testResult.ok)
+                          || reconnectingId === account.id) && (
                         <IconButton
                           label={t("settings.reconnectAccount", "Reconnect (sign in again)")}
                           icon={<LogIn size={14} />}

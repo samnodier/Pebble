@@ -6,6 +6,7 @@ import {
   reconnectOAuthAccount,
   startSync,
   stopSync,
+  testAccountConnection,
   updateAccount,
   updateOAuthAccountProxySetting,
 } from "../../../src/lib/api";
@@ -274,10 +275,20 @@ describe("AccountsTab OAuth proxy", () => {
     expect(screen.queryByRole("dialog", { name: "Edit Account" })).not.toBeNull();
   });
 
+  it("offers reconnect only after the connection fails", async () => {
+    vi.mocked(testAccountConnection).mockRejectedValueOnce(new Error("invalid_grant: Token has been expired or revoked."));
+    render(<AccountsTab />);
+    expect(screen.queryByRole("button", { name: "Reconnect (sign in again)" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Test Connection" }));
+    await screen.findByRole("button", { name: "Reconnect (sign in again)" });
+  });
+
   it("reconnects the account in place and restarts its sync", async () => {
+    vi.mocked(testAccountConnection).mockRejectedValueOnce(new Error("invalid_grant"));
     vi.mocked(reconnectOAuthAccount).mockResolvedValue({} as never);
     render(<AccountsTab />);
-    fireEvent.click(screen.getByRole("button", { name: "Reconnect (sign in again)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Test Connection" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Reconnect (sign in again)" }));
     await waitFor(() => expect(startSync).toHaveBeenCalledWith("account-1", 3));
     expect(reconnectOAuthAccount).toHaveBeenCalledWith("account-1");
     expect(stopSync).toHaveBeenCalledWith("account-1");
@@ -287,8 +298,10 @@ describe("AccountsTab OAuth proxy", () => {
     vi.mocked(reconnectOAuthAccount).mockRejectedValue(
       new Error("The authorization belongs to a different mailbox identity. Reconnect the original account."),
     );
+    vi.mocked(testAccountConnection).mockRejectedValueOnce(new Error("invalid_grant"));
     render(<AccountsTab />);
-    fireEvent.click(screen.getByRole("button", { name: "Reconnect (sign in again)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Test Connection" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Reconnect (sign in again)" }));
     await screen.findByText(/different mailbox identity/);
     expect(startSync).not.toHaveBeenCalled();
   });
