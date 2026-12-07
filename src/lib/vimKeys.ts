@@ -74,7 +74,6 @@ export const VIM_HELP: ReadonlyArray<{
   { keys: "h", labelKey: "shortcuts.vim.close", fallback: "Close message" },
   { keys: "d d", labelKey: "shortcuts.vim.delete", fallback: "Move message to trash" },
   { keys: "x", labelKey: "shortcuts.vim.select", fallback: "Select message (d d, Delete and e then act on the selection)" },
-  { keys: "Shift+J / Shift+K", labelKey: "shortcuts.vim.extend", fallback: "Select while moving down / up (back again unselects)" },
   { keys: "u", labelKey: "shortcuts.vim.undo", fallback: "Undo the last delete or archive" },
   { keys: "?", labelKey: "shortcuts.vim.help", fallback: "Show keyboard shortcuts" },
   { keys: "g i", labelKey: "shortcuts.vim.goInbox", fallback: "Go to Inbox" },

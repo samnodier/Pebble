@@ -139,12 +139,6 @@ export default function MessageList({
   // One row is tabbable (the "active" row); ↑/↓/J/K/Home/End move it.
   const [activeId, setActiveId] = useState<string | null>(null);
   const anchorIndexRef = useRef<number | null>(null);
-  /** How far the last Shift range ran from the pivot (mygo's span); 0 once the pivot moves. */
-  const spanRef = useRef(0);
-  const setPivot = (index: number) => {
-    anchorIndexRef.current = index;
-    spanRef.current = 0;
-  };
   const effectiveActiveId =
     (activeId && indexById.has(activeId) ? activeId : null)
     ?? (selectedMessageId && indexById.has(selectedMessageId) ? selectedMessageId : null)
@@ -208,7 +202,7 @@ export default function MessageList({
     const clamped = Math.max(0, Math.min(messages.length - 1, index));
     const id = messages[clamped].id;
     setActiveId(id);
-    setPivot(clamped);
+    anchorIndexRef.current = clamped;
     if (!useMailStore.getState().batchMode) {
       scrolledForRef.current = id;
       onSelectMessage(id);
@@ -229,48 +223,18 @@ export default function MessageList({
       && useMailStore.getState().batchMode && effectiveActiveId) {
       event.preventDefault();
       toggleMessageSelection(effectiveActiveId);
-      setPivot(current);
       return;
     }
-    // Shift with a move key extends the selection, so Shift with the j/k bindings counts too.
-    const shifted = (binding: string | undefined) => !!binding && !binding.includes("+")
-      && matchesBinding(event, `Shift+${binding}`);
     let next: number | null = null;
-    if (event.key === "ArrowDown" || matchesBinding(event, bindings["next-message"]) || shifted(bindings["next-message"])) next = current + 1;
-    else if (event.key === "ArrowUp" || matchesBinding(event, bindings["prev-message"]) || shifted(bindings["prev-message"])) next = current - 1;
+    if (event.key === "ArrowDown" || matchesBinding(event, bindings["next-message"])) next = current + 1;
+    else if (event.key === "ArrowUp" || matchesBinding(event, bindings["prev-message"])) next = current - 1;
     else if (event.key === "Home") next = 0;
     else if (event.key === "End") next = messages.length - 1;
     else if (event.key === "PageDown") next = current + PAGE_STEP;
     else if (event.key === "PageUp") next = current - PAGE_STEP;
     if (next === null) return;
     event.preventDefault();
-    if (event.shiftKey && !event.ctrlKey && !event.metaKey) extendTo(next);
-    else moveActive(next);
-  }
-
-  // Shift + a move key, as in mygo's list (Godwit's UI library): choose the
-  // rows from the pivot to the new row, taking out only the rows the last
-  // Shift range chose, so rows picked with x or Ctrl-click stay picked.
-  function extendTo(index: number) {
-    if (messages.length === 0) return;
-    const to = Math.max(0, Math.min(messages.length - 1, index));
-    const pivotIndex = anchorIndexRef.current;
-    const pivot = pivotIndex !== null && pivotIndex < messages.length
-      ? pivotIndex
-      : effectiveActiveId ? indexById.get(effectiveActiveId) ?? to : to;
-    const last = Math.max(0, Math.min(messages.length - 1, pivot + spanRef.current));
-    const [lo, hi] = pivot <= to ? [pivot, to] : [to, pivot];
-    const state = useMailStore.getState();
-    const ids = new Set(state.batchMode ? state.selectedMessageIds : []);
-    for (let j = Math.min(pivot, last); j <= Math.max(pivot, last); j++) {
-      if (j < lo || j > hi) ids.delete(messages[j].id);
-    }
-    for (const message of messages.slice(lo, hi + 1)) ids.add(message.id);
-    useMailStore.setState({ batchMode: true, selectedMessageIds: ids });
-    anchorIndexRef.current = pivot;
-    spanRef.current = to - pivot;
-    setActiveId(messages[to].id);
-    focusRow(messages[to].id);
+    moveActive(next);
   }
 
   function handleRowClick(index: number, event?: React.MouseEvent) {
@@ -286,7 +250,7 @@ export default function MessageList({
       if (ids.has(id)) ids.delete(id);
       else ids.add(id);
       useMailStore.setState({ batchMode: true, selectedMessageIds: ids });
-      setPivot(index);
+      anchorIndexRef.current = index;
       setActiveId(id);
       return;
     }
@@ -303,7 +267,7 @@ export default function MessageList({
       setActiveId(id);
       return;
     }
-    setPivot(index);
+    anchorIndexRef.current = index;
     setActiveId(id);
     if (state.batchMode) toggleMessageSelection(id);
     else {

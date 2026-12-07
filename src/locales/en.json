@@ -591,8 +591,7 @@
       "undo": "Undo the last delete or archive",
       "help": "Show keyboard shortcuts",
       "nothingToUndo": "Nothing to undo",
-      "blocked": "{{keys}} is your shortcut for {{action}}, so vim keys starting with it won't work.",
-      "extend": "Select while moving down / up (back again unselects)"
+      "blocked": "{{keys}} is your shortcut for {{action}}, so vim keys starting with it won't work."
     },
     "toggleView": "Toggle Inbox/Kanban view",
     "moveToKanban": "Add to Kanban",
