@@ -586,7 +586,8 @@
       "undo": "撤销上一次删除或归档",
       "help": "显示键盘快捷键",
       "nothingToUndo": "没有可撤销的操作",
-      "blocked": "{{keys}} 已被设为「{{action}}」的快捷键，以它开头的 vim 按键将不起作用。"
+      "blocked": "{{keys}} 已被设为「{{action}}」的快捷键，以它开头的 vim 按键将不起作用。",
+      "extend": "向下/向上移动时选择（往回移动取消选择）"
     },
     "toggleView": "切换收件箱/看板视图",
     "moveToKanban": "加入看板",

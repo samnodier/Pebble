@@ -495,6 +495,30 @@ describe("MessageList", () => {
     useShortcutStore.setState({ vimMode: false });
   });
 
+  it("Shift+J/K extends from the pivot and walking back unselects, keeping rows picked apart", () => {
+    useMailStore.setState({ batchMode: false, selectedMessageIds: new Set() });
+    const messages = ["m-1", "m-2", "m-3", "m-4", "m-5"].map(makeMessage);
+    render(<MessageList messages={messages} selectedMessageId="m-2" onSelectMessage={vi.fn()} loading={false} />);
+    const selected = () => [...useMailStore.getState().selectedMessageIds].sort();
+    const press = (id: string, key: string) => fireEvent.keyDown(screen.getByTestId(`message-${id}`), { key, shiftKey: true });
+
+    press("m-2", "J");
+    press("m-3", "J");
+    expect(useMailStore.getState().batchMode).toBe(true);
+    expect(selected()).toEqual(["m-2", "m-3", "m-4"]);
+
+    press("m-4", "K"); // back toward the pivot: m-4 goes
+    expect(selected()).toEqual(["m-2", "m-3"]);
+    press("m-3", "K");
+    press("m-2", "K"); // past the pivot: the range flips upward
+    expect(selected()).toEqual(["m-1", "m-2"]);
+
+    // A row picked apart (here m-5, as with x) survives the range changing.
+    useMailStore.setState({ selectedMessageIds: new Set([...useMailStore.getState().selectedMessageIds, "m-5"]) });
+    press("m-1", "ArrowDown");
+    expect(selected()).toEqual(["m-2", "m-5"]);
+  });
+
   it("archives the batch through the shared undoable action", async () => {
     mocks.batchArchive.mockResolvedValueOnce(2);
     useMailStore.setState({
