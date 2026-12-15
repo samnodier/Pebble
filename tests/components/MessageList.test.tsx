@@ -2,8 +2,8 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Account, Folder, MessageSummary } from "../../src/lib/api";
 import { useMailStore } from "../../src/stores/mail.store";
+import { DEFAULT_BINDINGS, useShortcutStore } from "../../src/stores/shortcut.store";
 import { BATCH_MOVE_EVENT } from "../../src/lib/vimKeys";
-import { useShortcutStore } from "../../src/stores/shortcut.store";
 
 const mocks = vi.hoisted(() => ({
   accounts: [] as Account[],
@@ -485,14 +485,52 @@ describe("MessageList", () => {
 
   it("vim x in batch mode checks the cursor row, not the open message", () => {
     useShortcutStore.setState({ vimMode: true });
-    useMailStore.setState({ batchMode: true, selectedMessageIds: new Set(["m-1"]) });
-    render(
-      <MessageList messages={[makeMessage("m-1"), makeMessage("m-2")]} selectedMessageId="m-1" onSelectMessage={vi.fn()} loading={false} />,
-    );
-    fireEvent.keyDown(screen.getByTestId("message-m-1"), { key: "ArrowDown" });
-    fireEvent.keyDown(screen.getByTestId("message-m-2"), { key: "x" });
-    expect([...useMailStore.getState().selectedMessageIds].sort()).toEqual(["m-1", "m-2"]);
-    useShortcutStore.setState({ vimMode: false });
+    try {
+      useMailStore.setState({ batchMode: true, selectedMessageIds: new Set(["m-1"]) });
+      render(
+        <MessageList messages={[makeMessage("m-1"), makeMessage("m-2")]} selectedMessageId="m-1" onSelectMessage={vi.fn()} loading={false} />,
+      );
+      fireEvent.keyDown(screen.getByTestId("message-m-1"), { key: "ArrowDown" });
+      // Handled here (preventDefault), so the global vim x doesn't also toggle the open message.
+      expect(fireEvent.keyDown(screen.getByTestId("message-m-2"), { key: "x" })).toBe(false);
+      expect([...useMailStore.getState().selectedMessageIds].sort()).toEqual(["m-1", "m-2"]);
+    } finally {
+      useShortcutStore.setState({ vimMode: false });
+    }
+  });
+
+  it("vim x in batch mode goes by Shift, not the letter's case, so Caps Lock X still checks the row", () => {
+    useShortcutStore.setState({ vimMode: true });
+    try {
+      useMailStore.setState({ batchMode: true, selectedMessageIds: new Set(["m-1"]) });
+      render(
+        <MessageList messages={[makeMessage("m-1"), makeMessage("m-2")]} selectedMessageId="m-1" onSelectMessage={vi.fn()} loading={false} />,
+      );
+      fireEvent.keyDown(screen.getByTestId("message-m-1"), { key: "ArrowDown" });
+      const row = screen.getByTestId("message-m-2");
+      expect(fireEvent.keyDown(row, { key: "X", shiftKey: true })).toBe(true);
+      expect([...useMailStore.getState().selectedMessageIds]).toEqual(["m-1"]);
+      // Caps Lock: key is "X" without Shift.
+      expect(fireEvent.keyDown(row, { key: "X" })).toBe(false);
+      expect([...useMailStore.getState().selectedMessageIds].sort()).toEqual(["m-1", "m-2"]);
+    } finally {
+      useShortcutStore.setState({ vimMode: false });
+    }
+  });
+
+  it("leaves x in batch mode to the user's shortcut when one is bound to X", () => {
+    useShortcutStore.setState({ vimMode: true, bindings: { ...DEFAULT_BINDINGS, "archive-message": "X" } });
+    try {
+      useMailStore.setState({ batchMode: true, selectedMessageIds: new Set(["m-1"]) });
+      render(
+        <MessageList messages={[makeMessage("m-1"), makeMessage("m-2")]} selectedMessageId="m-1" onSelectMessage={vi.fn()} loading={false} />,
+      );
+      fireEvent.keyDown(screen.getByTestId("message-m-1"), { key: "ArrowDown" });
+      expect(fireEvent.keyDown(screen.getByTestId("message-m-2"), { key: "x" })).toBe(true);
+      expect([...useMailStore.getState().selectedMessageIds]).toEqual(["m-1"]);
+    } finally {
+      useShortcutStore.setState({ vimMode: false, bindings: { ...DEFAULT_BINDINGS } });
+    }
   });
 
   it("archives the batch through the shared undoable action", async () => {
@@ -650,6 +688,56 @@ describe("MessageList", () => {
     expect(onSelectMessage).toHaveBeenLastCalledWith("m-2");
     fireEvent.keyDown(screen.getAllByRole("option")[1], { key: "End" });
     expect(onSelectMessage).toHaveBeenLastCalledWith("m-3");
+  });
+
+  it("selects every loaded message with Ctrl+A or ⌘A from the list (#143)", () => {
+    const onSelectMessage = vi.fn();
+    const messages = ["m-1", "m-2", "m-3"].map(makeMessage);
+    render(<MessageList messages={messages} selectedMessageId="m-2" onSelectMessage={onSelectMessage} loading={false} />);
+    const row = screen.getAllByRole("option")[1];
+    row.focus();
+
+    // false: the browser's own select-all (page text) was prevented.
+    expect(fireEvent.keyDown(row, { key: "a", ctrlKey: true })).toBe(false);
+    let state = useMailStore.getState();
+    expect(state.batchMode).toBe(true);
+    expect([...state.selectedMessageIds].sort()).toEqual(["m-1", "m-2", "m-3"]);
+
+    act(() => useMailStore.setState({ batchMode: false, selectedMessageIds: new Set() }));
+    expect(fireEvent.keyDown(screen.getAllByRole("option")[0], { key: "A", metaKey: true })).toBe(false);
+    state = useMailStore.getState();
+    expect(state.batchMode).toBe(true);
+    expect(state.selectedMessageIds.size).toBe(3);
+    expect(onSelectMessage).not.toHaveBeenCalled();
+  });
+
+  it("uses the physical A key on layouts without Latin letters, but not on AZERTY's Q", () => {
+    render(<MessageList messages={["m-1", "m-2"].map(makeMessage)} selectedMessageId="m-1" onSelectMessage={vi.fn()} loading={false} />);
+    const row = screen.getAllByRole("option")[0];
+
+    // AZERTY: the physical A key types "q"; Ctrl+Q is not select all.
+    expect(fireEvent.keyDown(row, { key: "q", code: "KeyA", ctrlKey: true })).toBe(true);
+    expect(useMailStore.getState().batchMode).toBe(false);
+
+    // Russian layout: the same key types "ф".
+    expect(fireEvent.keyDown(row, { key: "ф", code: "KeyA", ctrlKey: true })).toBe(false);
+    expect(useMailStore.getState().selectedMessageIds.size).toBe(2);
+  });
+
+  it("leaves Ctrl+A alone with Shift, or when the user bound it to an action", () => {
+    render(<MessageList messages={["m-1", "m-2"].map(makeMessage)} selectedMessageId="m-1" onSelectMessage={vi.fn()} loading={false} />);
+    const row = screen.getAllByRole("option")[0];
+
+    expect(fireEvent.keyDown(row, { key: "A", ctrlKey: true, shiftKey: true })).toBe(true);
+    expect(useMailStore.getState().batchMode).toBe(false);
+
+    useShortcutStore.setState({ bindings: { ...DEFAULT_BINDINGS, "archive-message": "Ctrl+A" } });
+    try {
+      expect(fireEvent.keyDown(row, { key: "a", ctrlKey: true })).toBe(true);
+      expect(useMailStore.getState().batchMode).toBe(false);
+    } finally {
+      useShortcutStore.setState({ bindings: { ...DEFAULT_BINDINGS } });
+    }
   });
 
   it("toggles rows into a selection with Cmd/Ctrl-click and selects ranges with Shift-click", () => {

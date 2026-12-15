@@ -110,11 +110,14 @@
   background-color: var(--color-fill-selected);
 }
 
-.message-list-row--cursor {
+/* Keyboard cursor while picking messages (batch mode). Shown only while the
+   list has focus: x acts on this row there, and on the open message elsewhere. */
+.message-list-scroll:focus-within .message-list-row--cursor {
   box-shadow: inset 3px 0 0 var(--color-accent);
 }
 
-.message-list-row--cursor[aria-selected="false"] {
+/* Not while pressed: this selector outranks .message-list-row:active. */
+.message-list-scroll:focus-within .message-list-row--cursor[aria-selected="false"]:not(:active) {
   background-color: var(--color-fill-hover);
 }
 
@@ -344,6 +347,9 @@
 /* Batch toolbar */
 .batch-toolbar {
   display: flex;
+  /* A narrow list pane moves the actions to a second row instead of squeezing
+     the "N selected" label under the icons (#142). */
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
   padding: var(--space-1) var(--space-3);
@@ -367,6 +373,9 @@
 }
 
 .batch-select-control span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
